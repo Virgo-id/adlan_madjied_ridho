@@ -178,6 +178,24 @@ function IconSampah({ className }: { className?: string }) {
   );
 }
 
+function IconSalin({ className }: { className?: string }) {
+  return (
+    <Ikon className={className}>
+      <rect x="9" y="9" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </Ikon>
+  );
+}
+
+function IconPilih({ className }: { className?: string }) {
+  return (
+    <Ikon className={className}>
+      <rect x="3" y="3" width="18" height="18" rx="4" />
+      <path d="m8 12 3 3 5-6" />
+    </Ikon>
+  );
+}
+
 function IconCentang({
   className,
   ganda = false,
@@ -290,6 +308,12 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
   const [editText, setEditText] = useState("");
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
+  // Modal aksi pesan (klik lama) + toast
+  const [actionMessageId, setActionMessageId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const actionOpenedAtRef = useRef(0);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Konfirmasi hapus
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
@@ -322,6 +346,7 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
   useEffect(
     () => () => {
       if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     },
     []
   );
@@ -364,6 +389,8 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
       if (e.key !== "Escape") return;
       if (deleteTargetId) {
         setDeleteTargetId(null);
+      } else if (actionMessageId) {
+        setActionMessageId(null);
       } else if (isMenuOpen) {
         setIsMenuOpen(false);
       } else if (selectedMessageIds.length > 0) {
@@ -380,7 +407,15 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
       document.removeEventListener("keydown", tekan);
       document.body.style.overflow = overflowLama;
     };
-  }, [open, onClose, deleteTargetId, isMenuOpen, selectedMessageIds.length, editingId]);
+  }, [
+    open,
+    onClose,
+    deleteTargetId,
+    actionMessageId,
+    isMenuOpen,
+    selectedMessageIds.length,
+    editingId,
+  ]);
 
   /* ---- Tutup dropdown header saat klik di luar ---- */
   useEffect(() => {
@@ -583,6 +618,7 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
     scrollModeRef.current = "none";
     anchorRef.current = null;
     setSelectedMessageIds([]);
+    setActionMessageId(null);
 
     const init = async () => {
       const {
@@ -973,13 +1009,59 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
     });
   };
 
+  /** Buka modal aksi untuk satu pesan (atau tambah pilihan jika mode pilih aktif). */
+  const bukaAksiPesan = (message: Message) => {
+    if (message.status === "sending" || editingId === message.id) return;
+    if (selectedMessageIds.length > 0) {
+      toggleSelectedMessage(message.id, true);
+      return;
+    }
+    actionOpenedAtRef.current = Date.now();
+    setActionMessageId(message.id);
+  };
+
+  const tampilkanToast = (pesan: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(pesan);
+    toastTimerRef.current = setTimeout(() => setToast(null), 1800);
+  };
+
+  const salinPesan = async (message: Message) => {
+    const teks = message.text;
+    if (!teks) return;
+
+    let berhasil = false;
+    try {
+      await navigator.clipboard.writeText(teks);
+      berhasil = true;
+    } catch {
+      // Cadangan untuk browser tanpa Clipboard API / konteks non-HTTPS
+      try {
+        const area = document.createElement("textarea");
+        area.value = teks;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        berhasil = document.execCommand("copy");
+        document.body.removeChild(area);
+      } catch {
+        berhasil = false;
+      }
+    }
+
+    setActionMessageId(null);
+    tampilkanToast(berhasil ? "Pesan disalin" : "Gagal menyalin pesan");
+  };
+
   const startMessagePress = (message: Message) => {
     if (message.status === "sending" || editingId === message.id) return;
     if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
     longPressTriggeredRef.current = false;
     pressTimerRef.current = setTimeout(() => {
       longPressTriggeredRef.current = true;
-      toggleSelectedMessage(message.id, true);
+      bukaAksiPesan(message);
     }, 500);
   };
 
@@ -1110,6 +1192,13 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
   const canDeleteSelected = selectedMessages.some(
     (message) => !message.is_admin && message.sender_id === user?.id
   );
+
+  // Pesan yang sedang ditampilkan di modal aksi
+  const actionMessage = actionMessageId
+    ? messages.find((m) => m.id === actionMessageId) ?? null
+    : null;
+  const actionIsOwn =
+    !!actionMessage && !actionMessage.is_admin && actionMessage.sender_id === user?.id;
 
   if (!open) return null;
 
@@ -1398,14 +1487,16 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
                           onContextMenu={(event) => {
                             if (editingId === msg.id) return;
                             event.preventDefault();
-                            toggleSelectedMessage(msg.id, true);
+                            finishMessagePress();
+                            longPressTriggeredRef.current = true;
+                            bukaAksiPesan(msg);
                           }}
                           onClick={() => handleMessageClick(msg)}
                           onDoubleClick={(event) => {
                             if (editingId === msg.id) return;
                             event.preventDefault();
                             finishMessagePress();
-                            toggleSelectedMessage(msg.id, true);
+                            bukaAksiPesan(msg);
                           }}
                         >
                           {editingId === msg.id ? (
@@ -1684,6 +1775,118 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
           </>
         )}
 
+        {/* ===== MODAL AKSI PESAN (klik lama) ===== */}
+        {actionMessage && (
+          <div
+            className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
+            onMouseDown={(e) => {
+              // Abaikan event ikutan dari penekanan lama yang baru membuka modal
+              if (Date.now() - actionOpenedAtRef.current < 300) return;
+              if (e.target === e.currentTarget) setActionMessageId(null);
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Aksi pesan"
+              className="relative w-full max-w-xs overflow-hidden rounded-[2rem] border border-blue-400/30 bg-linear-to-br from-blue-950 to-zinc-950"
+            >
+              <div className="relative overflow-hidden bg-linear-to-br from-blue-700 via-blue-600 to-cyan-400 px-5 py-4">
+                <Dekor
+                  jenis="cincin"
+                  className="absolute -right-10 -top-12 h-36 w-36 text-white/20"
+                />
+                <div className="relative flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h3 className="text-base font-black text-white">
+                      Aksi Pesan
+                    </h3>
+                    <p className="mt-1 line-clamp-2 break-words text-xs text-blue-50/85">
+                      {actionMessage.text ||
+                        actionMessage.attachment_name ||
+                        "Lampiran"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActionMessageId(null)}
+                    aria-label="Tutup"
+                    className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 active:scale-90"
+                  >
+                    <IconClose className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(actionMessage);
+                    setActionMessageId(null);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 active:bg-blue-500/25"
+                >
+                  <IconBalas className="h-4 w-4" />
+                  Balas
+                </button>
+
+                {actionMessage.text && (
+                  <button
+                    type="button"
+                    onClick={() => void salinPesan(actionMessage)}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 active:bg-blue-500/25"
+                  >
+                    <IconSalin className="h-4 w-4" />
+                    Salin
+                  </button>
+                )}
+
+                {actionIsOwn && actionMessage.text && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(actionMessage.id);
+                      setEditText(actionMessage.text);
+                      setActionMessageId(null);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 active:bg-blue-500/25"
+                  >
+                    <IconPen className="h-4 w-4" />
+                    Edit
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleSelectedMessage(actionMessage.id, true);
+                    setActionMessageId(null);
+                  }}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-blue-100 transition hover:bg-blue-500/15 active:bg-blue-500/25"
+                >
+                  <IconPilih className="h-4 w-4" />
+                  Pilih
+                </button>
+
+                {actionIsOwn && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteTargetId(actionMessage.id);
+                      setActionMessageId(null);
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/15 active:bg-red-500/25"
+                  >
+                    <IconSampah className="h-4 w-4" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ===== MODAL KONFIRMASI HAPUS ===== */}
         {deleteTargetId && (
           <div
@@ -1729,6 +1932,18 @@ export default function ChatModal({ open, onClose, onMasuk }: ChatModalProps) {
                 </div>
               </div>
             </div>
+          </div>
+        )}
+
+        {/* ===== TOAST ===== */}
+        {toast && (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-x-0 bottom-24 z-50 flex justify-center px-4"
+          >
+            <span className="rounded-full border border-cyan-300/30 bg-blue-950/95 px-4 py-2 text-xs font-semibold text-cyan-100">
+              {toast}
+            </span>
           </div>
         )}
       </div>

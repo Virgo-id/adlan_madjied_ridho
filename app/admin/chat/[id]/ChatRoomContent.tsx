@@ -37,6 +37,9 @@ const ICONS = {
   edit: "M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125",
   trash:
     "M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0",
+  copy:
+    "M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 01-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 011.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 00-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 01-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 00-3.375-3.375h-1.5a1.125 1.125 0 01-1.125-1.125v-1.5a3.375 3.375 0 00-3.375-3.375H9.75",
+  select: "M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
 } as const;
 
 /* ---------------------------------------------------------------
@@ -178,6 +181,10 @@ const EditRow = memo(function EditRow({
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onSave(id, text);
+          if (e.key === "Escape") onCancel();
+        }}
         className="flex-1 rounded-xl border border-blue-400/20 bg-blue-950/60 px-3 py-1.5 text-xs text-white outline-none transition focus:border-cyan-300/70"
         autoFocus
       />
@@ -211,6 +218,7 @@ const MessageBubble = memo(function MessageBubble({
   selectionMode,
   selected,
   onSelectMessage,
+  onOpenActions,
   onSaveEdit,
   onCancelEdit,
   onDeleteAttachment,
@@ -222,6 +230,7 @@ const MessageBubble = memo(function MessageBubble({
   selectionMode: boolean;
   selected: boolean;
   onSelectMessage: (id: string, selectOnly?: boolean) => void;
+  onOpenActions: (id: string) => void;
   onSaveEdit: (id: string, text: string) => void;
   onCancelEdit: () => void;
   onDeleteAttachment: (message: Message) => Promise<boolean>;
@@ -236,6 +245,18 @@ const MessageBubble = memo(function MessageBubble({
     []
   );
 
+  const clearPress = () => {
+    if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
+    pressTimerRef.current = null;
+  };
+
+  // Mode pilih aktif: menambah pilihan. Selain itu: buka modal aksi.
+  const bukaAksi = () => {
+    if (msg.status === "sending") return;
+    if (selectionMode) onSelectMessage(msg.id, true);
+    else onOpenActions(msg.id);
+  };
+
   const isImageAttachment =
     !!msg.attachment_path && (msg.attachment_type?.startsWith("image/") ?? false);
 
@@ -247,30 +268,25 @@ const MessageBubble = memo(function MessageBubble({
         } ${selected ? "rounded-xl bg-cyan-300/10 p-1 ring-2 ring-cyan-300/80" : ""}`}
         onPointerDown={() => {
           if (msg.status === "sending" || isEditing) return;
-          if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
+          clearPress();
           longPressTriggeredRef.current = false;
           pressTimerRef.current = setTimeout(() => {
             longPressTriggeredRef.current = true;
-            onSelectMessage(msg.id, true);
+            bukaAksi();
           }, 500);
         }}
-        onPointerUp={() => {
-          if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
-          pressTimerRef.current = null;
-        }}
-        onPointerLeave={() => {
-          if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
-          pressTimerRef.current = null;
-        }}
+        onPointerUp={clearPress}
+        onPointerLeave={clearPress}
         onPointerCancel={() => {
-          if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
-          pressTimerRef.current = null;
+          clearPress();
           longPressTriggeredRef.current = false;
         }}
         onContextMenu={(event) => {
           if (isEditing) return;
           event.preventDefault();
-          onSelectMessage(msg.id, true);
+          clearPress();
+          longPressTriggeredRef.current = true;
+          bukaAksi();
         }}
         onClick={() => {
           if (isEditing) return;
@@ -283,8 +299,8 @@ const MessageBubble = memo(function MessageBubble({
         onDoubleClick={(event) => {
           if (isEditing) return;
           event.preventDefault();
-          if (pressTimerRef.current) clearTimeout(pressTimerRef.current);
-          onSelectMessage(msg.id, true);
+          clearPress();
+          bukaAksi();
         }}
       >
         {isEditing ? (
@@ -516,6 +532,14 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
 
+  // Modal aksi pesan (klik lama), konfirmasi hapus, dan toast
+  const [actionMessageId, setActionMessageId] = useState<string | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const actionOpenedAtRef = useRef(0);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const confirmButtonRef = useRef<HTMLButtonElement>(null);
+
   // Realtime status
   const [isUserOnline, setIsUserOnline] = useState(false);
   const [isUserTyping, setIsUserTyping] = useState(false);
@@ -555,6 +579,13 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
     for (const m of messages) map.set(m.id, m);
     return map;
   }, [messages]);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    },
+    []
+  );
 
   // Lacak apakah admin sedang berada di dekat bawah (untuk pesan baru yang masuk)
   const handleScroll = () => {
@@ -607,15 +638,23 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
     checkUser();
   }, [router]);
 
-  // Escape membatalkan pilihan pesan sebelum keluar dari ruang chat.
+  // Escape: tutup konfirmasi hapus -> modal aksi -> pilihan pesan.
   useEffect(() => {
-    if (selectedMessageIds.length === 0) return;
+    if (!deleteTargetId && !actionMessageId && selectedMessageIds.length === 0) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedMessageIds([]);
+      if (e.key !== "Escape") return;
+      if (deleteTargetId) setDeleteTargetId(null);
+      else if (actionMessageId) setActionMessageId(null);
+      else setSelectedMessageIds([]);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [selectedMessageIds.length]);
+  }, [deleteTargetId, actionMessageId, selectedMessageIds.length]);
+
+  // Fokus tombol konfirmasi hapus
+  useEffect(() => {
+    if (deleteTargetId) confirmButtonRef.current?.focus();
+  }, [deleteTargetId]);
 
   const markMessagesAsRead = useCallback(async () => {
     try {
@@ -687,6 +726,7 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
       try {
         if (!silent) {
           setSelectedMessageIds([]);
+          setActionMessageId(null);
           setIsLoading(true);
         }
 
@@ -954,6 +994,78 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
     });
   }, []);
 
+  /* ---- Modal aksi pesan ---- */
+
+  const bukaAksiPesan = useCallback((messageId: string) => {
+    actionOpenedAtRef.current = Date.now();
+    setActionMessageId(messageId);
+  }, []);
+
+  const tampilkanToast = (pesan: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(pesan);
+    toastTimerRef.current = setTimeout(() => setToast(null), 1800);
+  };
+
+  const salinPesan = async (message: Message) => {
+    const teks = message.text;
+    if (!teks) return;
+
+    let berhasil = false;
+    try {
+      await navigator.clipboard.writeText(teks);
+      berhasil = true;
+    } catch {
+      // Cadangan untuk browser tanpa Clipboard API / konteks non-HTTPS
+      try {
+        const area = document.createElement("textarea");
+        area.value = teks;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        berhasil = document.execCommand("copy");
+        document.body.removeChild(area);
+      } catch {
+        berhasil = false;
+      }
+    }
+
+    setActionMessageId(null);
+    tampilkanToast(berhasil ? "Pesan disalin" : "Gagal menyalin pesan");
+  };
+
+  const executeDeleteMessage = async () => {
+    if (!deleteTargetId) return;
+
+    const message = messagesRef.current.find((item) => item.id === deleteTargetId);
+    try {
+      if (message?.attachment_path) {
+        await removeChatAttachment(message.attachment_path);
+      }
+
+      const { data, error } = await supabase
+        .from("messages")
+        .delete()
+        .eq("id", deleteTargetId)
+        .eq("sender_id", senderId)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) {
+        throw new Error("Pesan tidak terhapus. Periksa policy DELETE pada tabel messages.");
+      }
+
+      updateMessages((prev) => prev.filter((msg) => msg.id !== deleteTargetId));
+      setSelectedMessageIds((prev) => prev.filter((id) => id !== deleteTargetId));
+    } catch (error) {
+      console.error("Gagal menghapus pesan chat:", error);
+      alert(error instanceof Error ? error.message : "Gagal menghapus pesan.");
+    }
+    setDeleteTargetId(null);
+  };
+
   const deleteSelectedMessages = async () => {
     const targets = messages.filter(
       (message) => selectedMessageIds.includes(message.id) && message.is_admin
@@ -1150,8 +1262,15 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
     selectedMessages.length === 1 && !!selectedMessage?.text && selectedMessage.is_admin;
   const canDeleteSelected = selectedMessages.some((message) => message.is_admin);
 
+  // Pesan yang sedang ditampilkan di modal aksi
+  const actionMessage = actionMessageId ? messagesById.get(actionMessageId) ?? null : null;
+  const actionIsOwn = !!actionMessage && actionMessage.is_admin;
+
+  const itemModalClass =
+    "flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition";
+
   return (
-    <div className="flex h-full flex-col overflow-hidden text-blue-100 antialiased">
+    <div className="relative flex h-full flex-col overflow-hidden text-blue-100 antialiased">
       {/* HEADER */}
       <header className="flex flex-shrink-0 items-center justify-between border-b border-blue-400/15 bg-linear-to-r from-blue-700/30 to-cyan-500/10 p-4">
         <div className="flex min-w-0 items-center gap-3">
@@ -1251,6 +1370,7 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
                 selectionMode={selectedMessages.length > 0}
                 selected={selectedMessageIds.includes(msg.id)}
                 onSelectMessage={toggleSelectedMessage}
+                onOpenActions={bukaAksiPesan}
                 onSaveEdit={handleEditMessage}
                 onCancelEdit={cancelEdit}
                 onDeleteAttachment={handleRemoveAttachment}
@@ -1318,6 +1438,164 @@ export default function ChatRoomContent({ chatUserId }: { chatUserId: string }) 
         onTyping={handleTyping}
         onCancelReply={cancelReply}
       />
+
+      {/* ===== MODAL AKSI PESAN (klik lama) ===== */}
+      {actionMessage && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
+          onMouseDown={(e) => {
+            // Abaikan event ikutan dari penekanan lama yang baru membuka modal
+            if (Date.now() - actionOpenedAtRef.current < 300) return;
+            if (e.target === e.currentTarget) setActionMessageId(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Aksi pesan"
+            className="relative w-full max-w-xs overflow-hidden rounded-[2rem] border border-blue-400/30 bg-linear-to-br from-blue-950 to-zinc-950"
+          >
+            <div className="bg-linear-to-br from-blue-700 via-blue-600 to-cyan-400 px-5 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-white">Aksi Pesan</h3>
+                  <p className="mt-1 line-clamp-2 break-words text-xs text-blue-50/85">
+                    {actionMessage.text || actionMessage.attachment_name || "Lampiran"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActionMessageId(null)}
+                  aria-label="Tutup"
+                  className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 active:scale-90"
+                >
+                  <Icon d={ICONS.close} className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyingTo(actionMessage);
+                  setActionMessageId(null);
+                }}
+                className={`${itemModalClass} text-blue-100 hover:bg-blue-500/15 active:bg-blue-500/25`}
+              >
+                <Icon d={ICONS.reply} className="h-4 w-4" />
+                Balas
+              </button>
+
+              {actionMessage.text && (
+                <button
+                  type="button"
+                  onClick={() => void salinPesan(actionMessage)}
+                  className={`${itemModalClass} text-blue-100 hover:bg-blue-500/15 active:bg-blue-500/25`}
+                >
+                  <Icon d={ICONS.copy} className="h-4 w-4" />
+                  Salin
+                </button>
+              )}
+
+              {actionIsOwn && actionMessage.text && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingId(actionMessage.id);
+                    setActionMessageId(null);
+                  }}
+                  className={`${itemModalClass} text-blue-100 hover:bg-blue-500/15 active:bg-blue-500/25`}
+                >
+                  <Icon d={ICONS.edit} className="h-4 w-4" />
+                  Edit
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  toggleSelectedMessage(actionMessage.id, true);
+                  setActionMessageId(null);
+                }}
+                className={`${itemModalClass} text-blue-100 hover:bg-blue-500/15 active:bg-blue-500/25`}
+              >
+                <Icon d={ICONS.select} className="h-4 w-4" />
+                Pilih
+              </button>
+
+              {actionIsOwn && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteTargetId(actionMessage.id);
+                    setActionMessageId(null);
+                  }}
+                  className={`${itemModalClass} text-red-300 hover:bg-red-500/15 active:bg-red-500/25`}
+                >
+                  <Icon d={ICONS.trash} className="h-4 w-4" />
+                  Hapus
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== MODAL KONFIRMASI HAPUS ===== */}
+      {deleteTargetId && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setDeleteTargetId(null);
+          }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Hapus pesan"
+            className="relative w-full max-w-xs overflow-hidden rounded-[2rem] border border-blue-400/30 bg-linear-to-br from-blue-950 to-zinc-950"
+          >
+            <div className="bg-linear-to-br from-blue-700 via-blue-600 to-cyan-400 px-5 py-4">
+              <h3 className="text-base font-black text-white">Hapus Pesan?</h3>
+            </div>
+            <div className="space-y-4 p-5">
+              <p className="text-xs leading-relaxed text-blue-200/80">
+                Tindakan ini tidak dapat dibatalkan. Pesan akan dihapus secara permanen.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  ref={confirmButtonRef}
+                  type="button"
+                  onClick={() => void executeDeleteMessage()}
+                  className="flex-1 cursor-pointer rounded-2xl bg-linear-to-r from-blue-600 to-cyan-500 py-2.5 text-xs font-bold text-white outline-none transition duration-200 hover:scale-[1.02] hover:from-blue-500 hover:to-cyan-400 focus-visible:ring-2 focus-visible:ring-cyan-300 active:scale-95"
+                >
+                  Hapus (Enter)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTargetId(null)}
+                  className="flex-1 cursor-pointer rounded-2xl border border-blue-400/30 bg-blue-500/10 py-2.5 text-xs font-semibold text-blue-100 transition duration-200 hover:bg-blue-500/20 active:scale-95"
+                >
+                  Batal (Esc)
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== TOAST ===== */}
+      {toast && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-0 bottom-24 z-50 flex justify-center px-4"
+        >
+          <span className="rounded-full border border-cyan-300/30 bg-blue-950/95 px-4 py-2 text-xs font-semibold text-cyan-100">
+            {toast}
+          </span>
+        </div>
+      )}
     </div>
   );
 }
