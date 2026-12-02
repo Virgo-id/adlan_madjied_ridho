@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CalendarDays,
   Clock,
@@ -8,26 +9,17 @@ import {
   GraduationCap,
   PartyPopper,
 } from "lucide-react";
+import {
+  HARI,
+  durasi,
+  fmt,
+  pad,
+  statusKelas,
+} from "../components/jadwal/data";
+import { useJadwal } from "../components/jadwal/useJadwal";
+import { supabase } from "@/lib/supabase";
 
 /* ---------- Tipe & Data ---------- */
-
-interface Kuliah {
-  hari: number; // 0 = Minggu ... 6 = Sabtu
-  jam: string;
-  mk: string;
-  sks: number;
-  ruang: string;
-  dosen: string;
-}
-
-interface KuliahTerurai extends Kuliah {
-  mulai: number; // menit sejak 00.00
-  selesai: number;
-}
-
-type StatusKelas = "berlangsung" | "berikutnya" | "selesai" | "hari-ini" | "";
-
-const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 const BULAN = [
   "Januari",
@@ -55,58 +47,38 @@ const WARNA_KARTU = [
   "from-blue-800 to-sky-500",
 ];
 
-const JADWAL: Kuliah[] = [
-  { hari: 1, jam: "09.15-11.50", mk: "Pengantar Basis Data", sks: 3, ruang: "Lab. ICT 1", dosen: "Imam Wahyudi" },
-  { hari: 1, jam: "11.50-14.55", mk: "Desain dan Analisis Sistem", sks: 3, ruang: "RU.03", dosen: "La Ode Abdul Wahid" },
-  { hari: 2, jam: "08.20-11.50", mk: "Pemrograman Berorientasi Objek", sks: 4, ruang: "Lab. ICT 2", dosen: "Imam Wahyudi" },
-  { hari: 2, jam: "11.50-14.55", mk: "Pemrograman Sistem dan Jaringan", sks: 3, ruang: "Lab. ICT 1", dosen: "Nur Prayogo Fajry" },
-  { hari: 3, jam: "11.00-14.05", mk: "Komunikasi Data", sks: 3, ruang: "RU.01", dosen: "La Ode Abdul Wahid" },
-  { hari: 0, jam: "11.00-14.05", mk: "Rekayasa Perangkat Lunak", sks: 3, ruang: "Lab. ICT 2", dosen: "Mohammad Waail Al Wajieh" },
-  { hari: 0, jam: "14.05-15.45", mk: "Manajemen Sistem Informasi", sks: 2, ruang: "RU.03", dosen: "Fanani Rahman Arif, S.T." },
-];
-
-const DATA: KuliahTerurai[] = JADWAL.map((d) => {
-  const [a, b] = d.jam.split("-").map((t) => {
-    const [h, m] = t.split(".").map(Number);
-    return h * 60 + m;
-  });
-  return { ...d, mulai: a, selesai: b };
-});
-
-/* ---------- Fungsi Bantu ---------- */
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-const fmt = (m: number) => `${pad(Math.floor(m / 60))}.${pad(m % 60)}`;
-
-const durasi = (m: number) => {
-  const h = Math.floor(m / 60);
-  const mm = Math.round(m % 60);
-  return ((h ? `${h} jam ` : "") + (mm ? `${mm} menit` : "")).trim() || "0 menit";
-};
-
-const menitSekarang = (d: Date) =>
-  d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
-
-function statusKelas(d: KuliahTerurai, now: Date): StatusKelas {
-  if (d.hari !== now.getDay()) return "";
-
-  const n = menitSekarang(now);
-  if (n >= d.mulai && n < d.selesai) return "berlangsung";
-  if (n >= d.selesai) return "selesai";
-
-  const berikut = DATA.filter((x) => x.hari === d.hari && x.mulai > n).sort(
-    (a, b) => a.mulai - b.mulai
-  )[0];
-
-  return berikut === d ? "berikutnya" : "hari-ini";
-}
-
 /* ---------- Halaman ---------- */
 
 export default function JadwalKuliahPage() {
   // null saat server render agar tidak terjadi hydration mismatch
   const [now, setNow] = useState<Date | null>(null);
+
+  // Jadwal ada di database (hanya admin): periksa login dulu, baru muat
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const jadwal = useJadwal(!loading);
+  const DATA = jadwal.data;
+
+  useEffect(() => {
+    let aktif = true;
+
+    const cekUser = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!aktif) return;
+
+      if (!user) router.replace("/loginadmin");
+      else setLoading(false);
+    };
+
+    void cekUser();
+
+    return () => {
+      aktif = false;
+    };
+  }, [router]);
 
   useEffect(() => {
     const tick = () => setNow(new Date());
@@ -118,6 +90,16 @@ export default function JadwalKuliahPage() {
       clearInterval(interval);
     };
   }, []);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center font-sans">
+        <p className="animate-pulse text-xs font-bold uppercase tracking-[0.3em] text-blue-100">
+          Memeriksa autentikasi...
+        </p>
+      </div>
+    );
+  }
 
   const hariIni = now ? now.getDay() : -1;
 
@@ -160,6 +142,32 @@ export default function JadwalKuliahPage() {
         </div>
       </div>
 
+      {/* ---------- Status data ---------- */}
+      {jadwal.status === "error" && (
+        <div
+          role="alert"
+          className="mx-auto mb-6 flex w-full max-w-6xl flex-wrap items-center gap-3 rounded-2xl border border-rose-400/40 bg-rose-500/15 px-4 py-3 text-sm text-rose-100"
+        >
+          <span className="flex-1">
+            {jadwal.error ?? "Jadwal belum bisa dimuat."} Pastikan{" "}
+            <code className="text-cyan-200">supabase/jadwal-kuliah.sql</code> sudah dijalankan.
+          </span>
+          <button
+            type="button"
+            onClick={() => void jadwal.reload()}
+            className="rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold outline-none transition hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-cyan-300"
+          >
+            Coba lagi
+          </button>
+        </div>
+      )}
+      {jadwal.status === "ready" && DATA.length === 0 && (
+        <p className="mx-auto mb-6 w-full max-w-6xl rounded-2xl border border-white/10 bg-blue-950/60 px-4 py-3 text-sm text-blue-100/80">
+          Belum ada jadwal. Tambahkan baris di tabel{" "}
+          <code className="text-cyan-200">jadwal_kuliah</code> pada Supabase.
+        </p>
+      )}
+
       {/* ---------- Kotak Hari Ini ---------- */}
       <section className="mx-auto mb-6 w-full max-w-6xl rounded-[1.75rem] bg-linear-to-br from-blue-800 to-sky-500 p-1.5">
         <div className="rounded-[1.4rem] bg-blue-950/90 px-5 py-4">
@@ -168,8 +176,10 @@ export default function JadwalKuliahPage() {
             Hari Ini
           </h3>
 
-          {!now ? (
+          {!now || jadwal.status === "loading" ? (
             <p className="text-xs text-blue-200/70">Memuat…</p>
+          ) : jadwal.status === "error" ? (
+            <p className="text-xs text-rose-200">Jadwal belum bisa dimuat.</p>
           ) : agendaHariIni.length === 0 ? (
             <p className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
               <PartyPopper className="h-4 w-4 shrink-0" />
@@ -178,7 +188,7 @@ export default function JadwalKuliahPage() {
           ) : (
             <ul className="divide-y divide-blue-400/15">
               {agendaHariIni.map((d) => {
-                const st = statusKelas(d, now);
+                const st = statusKelas(d, now, DATA);
                 return (
                   <li
                     key={`${d.hari}-${d.jam}`}
@@ -259,7 +269,7 @@ export default function JadwalKuliahPage() {
                 {/* Daftar kelas */}
                 <div className="flex flex-col gap-2">
                   {baris.map((d) => {
-                    const st = now ? statusKelas(d, now) : "";
+                    const st = now ? statusKelas(d, now, DATA) : "";
 
                     const garis =
                       st === "berlangsung"

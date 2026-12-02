@@ -6,6 +6,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { TaskPanel } from "./components/task/TaskPanel";
 import { useTasks } from "./components/task/useTasks";
+import { ClaudePanel } from "./components/claude/ClaudePanel";
+import { JadwalPanel } from "./components/jadwal/JadwalPanel";
+import { useJadwal } from "./components/jadwal/useJadwal";
+import { useClaude } from "./components/claude/useClaude";
 
 interface MenuItem {
   name: string;
@@ -66,10 +70,31 @@ const TUGAS = {
   shortcut: "t",
   iconPath:
     "M9.5 6.5h10.75M9.5 12h10.75M9.5 17.5h10.75M3.75 6.5l1.5 1.5 2.75-3M3.75 12l1.5 1.5L8 10.5M3.75 17.5l1.5 1.5 2.75-3",
-};
+} as const;
 
-// Jumlah tombol taskbar yang bisa difokuskan: semua menu + tombol Tugas
-const TOTAL_TOMBOL = menuItems.length + 1;
+// Tombol "Claude" juga membuka panel (bukan pindah halaman)
+const CLAUDE = {
+  key: "claude",
+  name: "Claude",
+  shortcut: "l",
+  iconPath:
+    "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7L19 16z",
+} as const;
+
+// Tombol panel (Tugas, Claude, Jadwal) ada di navigasi vertikal (kanan tengah): dipilih dengan panah atas/bawah.
+// Taskbar menu di bawah dipilih dengan panah kiri/kanan.
+// Tombol "Jadwal" juga membuka panel (bukan pindah halaman)
+const JADWAL = {
+  key: "jadwal",
+  name: "Jadwal",
+  shortcut: "j",
+  iconPath:
+    "M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5",
+} as const;
+
+const PANEL_ITEMS = [TUGAS, CLAUDE, JADWAL] as const;
+type PanelKey = (typeof PANEL_ITEMS)[number]["key"];
+const TOTAL_PANEL = PANEL_ITEMS.length;
 
 function Icon({
   d,
@@ -97,11 +122,19 @@ function Icon({
 
 /* Bagian taskbar yang dipakai bersama tombol menu dan tombol Tugas */
 
-const kelasTombol = (active: boolean, isHovered: boolean) =>
+const kelasTombol = (
+  active: boolean,
+  isHovered: boolean,
+  vertikal = false
+) =>
   `group/icon relative flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl outline-none transition-[transform,background-color,box-shadow,color] duration-200 ease-out focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 sm:h-[58px] sm:w-[58px] ${
     isHovered
-      ? "-translate-y-2 scale-110"
-      : "hover:-translate-y-1 hover:scale-105"
+      ? vertikal
+        ? "-translate-x-2 scale-110"
+        : "-translate-y-2 scale-110"
+      : vertikal
+        ? "hover:-translate-x-1 hover:scale-105"
+        : "hover:-translate-y-1 hover:scale-105"
   } ${
     active
       ? "bg-white/[0.12] text-white shadow-[0_0_24px_rgba(56,189,248,0.13)]"
@@ -112,16 +145,25 @@ function Tooltip({
   text,
   shortcut,
   show,
+  sisi = "atas",
 }: {
   text: string;
   shortcut: string;
   show: boolean;
+  sisi?: "atas" | "kiri";
 }) {
+  const posisi =
+    sisi === "kiri"
+      ? `right-[calc(100%+14px)] top-1/2 -translate-y-1/2 ${
+          show ? "translate-x-0 opacity-100" : "translate-x-2 opacity-0"
+        }`
+      : `bottom-[calc(100%+14px)] left-1/2 -translate-x-1/2 ${
+          show ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
+        }`;
+
   return (
     <div
-      className={`pointer-events-none absolute bottom-[calc(100%+14px)] left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-lg border border-white/10 bg-slate-950/90 px-3 py-1.5 text-xs font-medium text-white shadow-xl backdrop-blur-xl transition-all duration-200 ${
-        show ? "translate-y-0 opacity-100" : "translate-y-2 opacity-0"
-      }`}
+      className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-lg border border-white/10 bg-slate-950/90 px-3 py-1.5 text-xs font-medium text-white shadow-xl backdrop-blur-xl transition-all duration-200 ${posisi}`}
     >
       {text}
 
@@ -143,14 +185,31 @@ function CahayaAktif({ active }: { active: boolean }) {
   );
 }
 
-function IndikatorAktif({ active }: { active: boolean }) {
+function IndikatorAktif({
+  active,
+  vertikal = false,
+}: {
+  active: boolean;
+  vertikal?: boolean;
+}) {
+  const bentuk = vertikal
+    ? "-right-1 top-1/2 w-[3px] -translate-y-1/2"
+    : "-bottom-1 left-1/2 h-[3px] -translate-x-1/2";
+  const ukuran = vertikal
+    ? active
+      ? "h-4"
+      : "h-1"
+    : active
+      ? "w-4"
+      : "w-1";
+
   return (
     <span
       aria-hidden="true"
-      className={`absolute -bottom-1 left-1/2 h-[3px] -translate-x-1/2 rounded-full transition-all duration-200 ${
+      className={`absolute rounded-full transition-all duration-200 ${bentuk} ${ukuran} ${
         active
-          ? "w-4 bg-cyan-300 shadow-[0_0_8px_rgba(103,232,249,0.8)]"
-          : "w-1 bg-transparent group-hover/icon:bg-white/40"
+          ? "bg-cyan-300 shadow-[0_0_8px_rgba(103,232,249,0.8)]"
+          : "bg-transparent group-hover/icon:bg-white/40"
       }`}
     />
   );
@@ -164,15 +223,27 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [pesanBaru, setPesanBaru] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
-  const [panelOpen, setPanelOpen] = useState(false);
+  // Semua panel tertutup saat halaman dibuka; hanya satu panel terbuka sekaligus
+  const [panel, setPanel] = useState<PanelKey | null>(null);
+  const panelOpen = panel !== null;
 
   // Tugas dimuat setelah autentikasi selesai
   const tasks = useTasks(!loading);
+
+  // Akun Claude Free dimuat setelah autentikasi selesai
+  const claude = useClaude(!loading);
+
+  // Jadwal kuliah dimuat dari database setelah autentikasi selesai
+  const jadwal = useJadwal(!loading);
 
   const itemRefs = useRef<(HTMLAnchorElement | HTMLButtonElement | null)[]>(
     []
   );
   const indeksTerakhir = useRef(0);
+
+  // Navigasi vertikal (Tugas, Claude, Jadwal) punya ref dan indeks terakhir sendiri
+  const panelRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const panelIndeksTerakhir = useRef(0);
 
   const isActive = (path: string) =>
     path === "/admin"
@@ -221,16 +292,11 @@ export default function AdminDashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // 2b. Panel tugas: terbuka otomatis di layar lebar, tertutup di layar kecil
-  useEffect(() => {
-    setPanelOpen(window.matchMedia("(min-width: 1024px)").matches);
-  }, []);
-
   // 3. Navigasi keyboard
   useEffect(() => {
     if (loading) return;
 
-    const fokusKe = (index: number) => {
+    const fokusMenu = (index: number) => {
       const el = itemRefs.current[index];
 
       if (!el) return;
@@ -241,6 +307,15 @@ export default function AdminDashboard() {
         block: "nearest",
         inline: "nearest",
       });
+    };
+
+    const fokusPanel = (index: number) => {
+      const el = panelRefs.current[index];
+
+      if (!el) return;
+
+      panelIndeksTerakhir.current = index;
+      el.focus();
     };
 
     const tekan = (e: KeyboardEvent) => {
@@ -257,26 +332,40 @@ export default function AdminDashboard() {
         return;
       }
 
-      const keys = [
-        "ArrowLeft",
-        "ArrowRight",
-        "ArrowUp",
-        "ArrowDown",
-        "Home",
-        "End",
-      ];
+      // Kiri/kanan (+ Home/End) = taskbar horizontal. Atas/bawah = navigasi vertikal.
+      const horizontal = ["ArrowLeft", "ArrowRight", "Home", "End"];
+      const vertikal = ["ArrowUp", "ArrowDown"];
 
-      if (!keys.includes(e.key)) return;
+      if (!horizontal.includes(e.key) && !vertikal.includes(e.key)) return;
 
-      const total = TOTAL_TOMBOL;
+      e.preventDefault();
+
+      if (vertikal.includes(e.key)) {
+        const sekarangV = panelRefs.current.findIndex(
+          (el) => el === document.activeElement
+        );
+
+        if (sekarangV === -1) {
+          fokusPanel(panelIndeksTerakhir.current);
+          return;
+        }
+
+        fokusPanel(
+          e.key === "ArrowDown"
+            ? (sekarangV + 1) % TOTAL_PANEL
+            : (sekarangV - 1 + TOTAL_PANEL) % TOTAL_PANEL
+        );
+        return;
+      }
+
+      const total = menuItems.length;
 
       const sekarang = itemRefs.current.findIndex(
         (el) => el === document.activeElement
       );
 
       if (sekarang === -1) {
-        e.preventDefault();
-        fokusKe(indeksTerakhir.current);
+        fokusMenu(indeksTerakhir.current);
         return;
       }
 
@@ -289,18 +378,15 @@ export default function AdminDashboard() {
         case "ArrowLeft":
           berikut = (sekarang - 1 + total) % total;
           break;
-        case "ArrowDown":
         case "End":
           berikut = total - 1;
           break;
-        case "ArrowUp":
         case "Home":
           berikut = 0;
           break;
       }
 
-      e.preventDefault();
-      fokusKe(berikut);
+      fokusMenu(berikut);
     };
 
     window.addEventListener("keydown", tekan);
@@ -395,11 +481,21 @@ export default function AdminDashboard() {
         return;
       }
 
+      if (e.key === "Escape") {
+        setPanel((v) => {
+          if (v) e.preventDefault();
+          return null;
+        });
+        return;
+      }
+
       const key = e.key.toLowerCase();
 
-      if (key === TUGAS.shortcut) {
+      const itemPanel = PANEL_ITEMS.find((p) => p.shortcut === key);
+
+      if (itemPanel) {
         e.preventDefault();
-        setPanelOpen((v) => !v);
+        setPanel((v) => (v === itemPanel.key ? null : itemPanel.key));
         return;
       }
 
@@ -434,7 +530,6 @@ export default function AdminDashboard() {
     ? "left-[calc(50%+36px)] max-w-[calc(100vw-88px)] lg:left-[calc(50%_+_36px_-_11rem)] lg:max-w-[calc(100vw_-_88px_-_22rem)]"
     : "left-[calc(50%+36px)] max-w-[calc(100vw-88px)]";
 
-  const tugasHovered = hovered === TUGAS.key;
 
   return (
     <main
@@ -470,10 +565,16 @@ export default function AdminDashboard() {
       {/* Ruang kosong */}
       <div className="flex-1" />
 
-      {/* Panel tugas di kanan (layar kecil: melayang di atas konten) */}
-      {panelOpen && (
+      {/* Panel di kanan (layar kecil: melayang di atas konten) */}
+      {panel && (
         <div className="fixed bottom-24 left-3 right-3 top-3 z-[60] lg:bottom-4 lg:left-auto lg:right-4 lg:top-4 lg:z-30 lg:w-80">
-          <TaskPanel api={tasks} onClose={() => setPanelOpen(false)} />
+          {panel === "tugas" ? (
+            <TaskPanel api={tasks} onClose={() => setPanel(null)} />
+          ) : panel === "claude" ? (
+            <ClaudePanel api={claude} onClose={() => setPanel(null)} />
+          ) : (
+            <JadwalPanel api={jadwal} onClose={() => setPanel(null)} />
+          )}
         </div>
       )}
 
@@ -546,64 +647,88 @@ export default function AdminDashboard() {
               </div>
             );
           })}
-
-          {/* Tombol buka/tutup panel tugas */}
-          <div
-            className="group relative flex shrink-0 flex-col items-center justify-end"
-            onMouseEnter={() => setHovered(TUGAS.key)}
-          >
-            <Tooltip
-              text={TUGAS.name}
-              shortcut={TUGAS.shortcut}
-              show={tugasHovered}
-            />
-
-            <button
-              type="button"
-              ref={(el) => {
-                itemRefs.current[menuItems.length] = el;
-              }}
-              onClick={() => setPanelOpen((v) => !v)}
-              onFocus={() => {
-                indeksTerakhir.current = menuItems.length;
-                setHovered(TUGAS.key);
-              }}
-              onBlur={() => setHovered(null)}
-              aria-pressed={panelOpen}
-              aria-label={`${TUGAS.name}, shortcut ${TUGAS.shortcut.toUpperCase()}${
-                tasks.activeCount > 0
-                  ? `, ${tasks.activeCount} tugas aktif`
-                  : ""
-              }`}
-              title={TUGAS.name}
-              className={kelasTombol(panelOpen, tugasHovered)}
-            >
-              <CahayaAktif active={panelOpen} />
-
-              <Icon
-                d={TUGAS.iconPath}
-                className={`relative z-10 h-6 w-6 sm:h-7 sm:w-7 ${
-                  panelOpen
-                    ? "drop-shadow-[0_0_8px_rgba(103,232,249,0.3)]"
-                    : ""
-                }`}
-              />
-
-              {/* Badge jumlah tugas aktif */}
-              {tasks.activeCount > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-1 -top-1 z-20 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-slate-950 bg-cyan-400 px-1 text-[9px] font-bold leading-none text-slate-950 shadow-lg"
-                >
-                  {tasks.activeCount > 99 ? "99+" : tasks.activeCount}
-                </span>
-              )}
-
-              <IndikatorAktif active={panelOpen} />
-            </button>
-          </div>
         </nav>
       </footer>
+
+      {/* Navigasi vertikal (kanan tengah): tombol panel Tugas dan Claude.
+          Dipilih dengan panah atas/bawah; saat panel terbuka di layar lebar
+          digeser ke tepi kiri panel agar tidak tertutup. */}
+      <aside
+        className={`fixed right-2 top-1/2 z-50 -translate-y-1/2 transition-[right] duration-300 sm:right-5 ${
+          panelOpen ? "lg:right-[22.75rem]" : ""
+        }`}
+        onMouseLeave={() => setHovered(null)}
+      >
+        <nav
+          aria-label="Navigasi panel"
+          className="flex flex-col items-end gap-2 sm:gap-3"
+        >
+          {PANEL_ITEMS.map((item, index) => {
+            const aktifPanel = panel === item.key;
+            const isHovered = hovered === item.key;
+            const jumlah = item.key === "tugas" ? tasks.activeCount : 0;
+
+            return (
+              <div
+                key={item.key}
+                className="group relative flex shrink-0 items-center justify-end"
+                onMouseEnter={() => setHovered(item.key)}
+              >
+                <Tooltip
+                  text={item.name}
+                  shortcut={item.shortcut}
+                  show={isHovered}
+                  sisi="kiri"
+                />
+
+                <button
+                  type="button"
+                  ref={(el) => {
+                    panelRefs.current[index] = el;
+                  }}
+                  onClick={() =>
+                    setPanel((v) => (v === item.key ? null : item.key))
+                  }
+                  onFocus={() => {
+                    panelIndeksTerakhir.current = index;
+                    setHovered(item.key);
+                  }}
+                  onBlur={() => setHovered(null)}
+                  aria-pressed={aktifPanel}
+                  aria-label={`${item.name}, shortcut ${item.shortcut.toUpperCase()}${
+                    jumlah > 0 ? `, ${jumlah} tugas aktif` : ""
+                  }`}
+                  title={item.name}
+                  className={kelasTombol(aktifPanel, isHovered, true)}
+                >
+                  <CahayaAktif active={aktifPanel} />
+
+                  <Icon
+                    d={item.iconPath}
+                    className={`relative z-10 h-6 w-6 sm:h-7 sm:w-7 ${
+                      aktifPanel
+                        ? "drop-shadow-[0_0_8px_rgba(103,232,249,0.3)]"
+                        : ""
+                    }`}
+                  />
+
+                  {/* Badge jumlah tugas aktif */}
+                  {jumlah > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -left-1 -top-1 z-20 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-slate-950 bg-cyan-400 px-1 text-[9px] font-bold leading-none text-slate-950 shadow-lg"
+                    >
+                      {jumlah > 99 ? "99+" : jumlah}
+                    </span>
+                  )}
+
+                  <IndikatorAktif active={aktifPanel} vertikal />
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+      </aside>
     </main>
   );
 }
