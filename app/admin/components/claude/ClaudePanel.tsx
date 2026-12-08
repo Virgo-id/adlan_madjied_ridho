@@ -172,7 +172,7 @@ export function ClaudePanel({ api, onClose }: { api: ClaudeApi; onClose: () => v
                   role="option"
                   aria-selected={dipilih}
                   onClick={() => setSel(a.id)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 transition ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 transition ${
                     dipilih
                       ? "border-cyan-300/60 bg-white/[0.1]"
                       : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07]"
@@ -180,38 +180,45 @@ export function ClaudePanel({ api, onClose }: { api: ClaudeApi; onClose: () => v
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-2 w-2 shrink-0 rounded-full ${
+                    className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${
                       menunggu ? "bg-amber-300" : "bg-emerald-400"
                     }`}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-white">{a.nama}</p>
-                    <p className="truncate text-[11px] text-blue-100/60">
-                      {a.lastUsedAt
-                        ? `Terakhir ${fmtWaktu(a.lastUsedAt)}`
-                        : "Belum pernah dicatat"}
+                    {/* Nama/email tidak dipotong: turun ke baris berikutnya bila kepanjangan, baris ikut memanjang */}
+                    <p className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
+                      {a.nama}
                     </p>
+                    <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                      <p className="text-[11px] text-blue-100/60">
+                        {a.lastUsedAt
+                          ? `Terakhir ${fmtWaktu(a.lastUsedAt)}`
+                          : "Belum pernah dicatat"}
+                      </p>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums ${
+                            menunggu ? "text-amber-300" : "text-emerald-300"
+                          }`}
+                        >
+                          {h ? (menunggu ? fmtSisa(h.sisaMs) : "Siap") : "--:--:--"}
+                        </span>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSel(a.id);
+                            setKonfirmasi(a);
+                          }}
+                          title="Catat dipakai sekarang"
+                          className="rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 px-2 py-1 text-[11px] font-semibold text-white outline-none transition hover:brightness-110"
+                        >
+                          Pakai
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <span
-                    className={`shrink-0 font-mono text-xs font-semibold tabular-nums ${
-                      menunggu ? "text-amber-300" : "text-emerald-300"
-                    }`}
-                  >
-                    {h ? (menunggu ? fmtSisa(h.sisaMs) : "Siap") : "--:--:--"}
-                  </span>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSel(a.id);
-                      setKonfirmasi(a);
-                    }}
-                    title="Catat dipakai sekarang"
-                    className="shrink-0 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-500 px-2 py-1 text-[11px] font-semibold text-white outline-none transition hover:brightness-110"
-                  >
-                    Pakai
-                  </button>
                 </li>
               );
             })}

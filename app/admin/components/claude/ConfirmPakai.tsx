@@ -59,7 +59,7 @@ export function ConfirmPakai({
           Pakai akun ini?
         </h2>
         <p className="mt-2 text-sm text-blue-100/80">
-          Catat <span className="font-semibold text-white">{akun.nama}</span> dipakai sekarang.
+          Catat <span className="font-semibold text-white [overflow-wrap:anywhere]">{akun.nama}</span> dipakai sekarang.
           Limit reset dihitung {akun.resetJam} jam dari sekarang.
         </p>
         {h.status === "menunggu" && (
